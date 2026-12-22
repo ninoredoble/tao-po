@@ -33,12 +33,13 @@ func run(log *slog.Logger) error {
 	defer stop()
 	port := env("PORT", "8090")
 	app, err := taopo.New(ctx, taopo.Config{
-		DatabaseURL: env("DATABASE_URL", "postgres://taopo:taopo@localhost:5433/taopo"),
-		PublicURL:   strings.TrimSuffix(env("PUBLIC_URL", env("RENDER_EXTERNAL_URL", "http://localhost:"+port)), "/"),
-		WebDir:      env("WEB_DIR", "web/dist"),
-		AllowLocal:  os.Getenv("ALLOW_LOCAL") == "1",
-		BehindProxy: os.Getenv("BEHIND_PROXY") == "1",
-		Log:         log,
+		DatabaseURL:   env("DATABASE_URL", "postgres://taopo:taopo@localhost:5433/taopo"),
+		PublicURL:     strings.TrimSuffix(env("PUBLIC_URL", env("RENDER_EXTERNAL_URL", "http://localhost:"+port)), "/"),
+		WebDir:        env("WEB_DIR", "web/dist"),
+		AllowLocal:    os.Getenv("ALLOW_LOCAL") == "1",
+		BehindProxy:   os.Getenv("BEHIND_PROXY") == "1",
+		VisitorHeader: os.Getenv("VISITOR_HEADER"),
+		Log:           log,
 	})
 	if err != nil {
 		return err

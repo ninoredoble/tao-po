@@ -133,8 +133,12 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
   let es: EventSource | null = null,
     tries = 0,
     timer = 0,
-    over = false;
+    over = false,
+    paused = false,
+    rest = 0;
   const open = () => {
+    clearTimeout(timer);
+    es?.close();
     es = new EventSource(`${gatePath(k, '/events')}?token=${encodeURIComponent(k.token)}`);
     es.onmessage = (e) => {
       tries = 0;
@@ -143,7 +147,7 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
     };
     es.onerror = async () => {
       es?.close();
-      if (over) return;
+      if (over || paused) return;
       // the stream cannot say why it closed; an ordinary request can
       try {
         const s = await call<State>('GET', gatePath(k), k.token);
@@ -157,20 +161,40 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
           return;
         }
       }
+      if (paused) return;
       const wait = Math.min(15000, 1000 * 2 ** tries++);
       line('lost', Date.now() + wait);
       timer = window.setTimeout(open, wait);
     };
   };
+  // A tab nobody has looked at for five minutes lets go of the line, so a free server can sleep.
+  const seen = () => {
+    clearTimeout(rest);
+    if (document.hidden) {
+      rest = window.setTimeout(() => {
+        paused = true;
+        clearTimeout(timer);
+        es?.close();
+      }, 300_000);
+    } else if (paused && !over) {
+      paused = false;
+      tries = 0;
+      open();
+    }
+  };
+  document.addEventListener('visibilitychange', seen);
+  seen();
   open();
   return {
     stop() {
       over = true;
+      clearTimeout(rest);
+      document.removeEventListener('visibilitychange', seen);
       es?.close();
       clearTimeout(timer);
     },
     now() {
-      if (over || es?.readyState === EventSource.OPEN) return;
+      if (over || paused || es?.readyState === EventSource.OPEN) return;
       clearTimeout(timer);
       es?.close();
       open();

@@ -33,7 +33,9 @@ type Config struct {
 	WebDir      string
 	AllowLocal  bool // for development: lets gates point at http and private addresses
 	BehindProxy bool
-	Log         *slog.Logger
+	// VisitorHeader is a header the host itself sets to the visitor's address. Empty: not used.
+	VisitorHeader string
+	Log           *slog.Logger
 }
 
 type App struct {
@@ -169,7 +171,7 @@ func (a *App) routes() http.Handler {
 
 func (a *App) answer(w http.ResponseWriter, r *http.Request, h handler) {
 	err := error(nil)
-	if wait := a.perVisitor.take(visitor(r, a.cfg.BehindProxy)); wait > 0 {
+	if wait := a.perVisitor.take(visitor(r, a.cfg.BehindProxy, a.cfg.VisitorHeader)); wait > 0 {
 		err = problem{http.StatusTooManyRequests, "That is a lot of requests. Wait a moment and try again.", wait}
 	} else {
 		w.Header().Set("Cache-Control", "no-store")
@@ -245,7 +247,7 @@ func (a *App) createGate(w http.ResponseWriter, r *http.Request) error {
 		}
 		in.URL = &u
 	}
-	if wait := a.newGates.take(visitor(r, a.cfg.BehindProxy)); wait > 0 {
+	if wait := a.newGates.take(visitor(r, a.cfg.BehindProxy, a.cfg.VisitorHeader)); wait > 0 {
 		return problem{http.StatusTooManyRequests, "You have made several gates already. Try again in a few minutes.", wait}
 	}
 	g, token, err := a.store.createGate(r.Context(), in.URL)
@@ -279,7 +281,7 @@ func (a *App) deleteGate(w http.ResponseWriter, r *http.Request, g gate) error {
 }
 
 func (a *App) events(w http.ResponseWriter, r *http.Request, g gate) error {
-	if wait := a.streams.take(visitor(r, a.cfg.BehindProxy)); wait > 0 {
+	if wait := a.streams.take(visitor(r, a.cfg.BehindProxy, a.cfg.VisitorHeader)); wait > 0 {
 		return problem{http.StatusTooManyRequests, "Too many open pages. Wait a moment and try again.", wait}
 	}
 	changed, leave := a.hub.subscribe(g.ID)
@@ -326,7 +328,7 @@ func (a *App) events(w http.ResponseWriter, r *http.Request, g gate) error {
 
 func (a *App) verifyGate(w http.ResponseWriter, r *http.Request, g gate) error {
 	if g.Kind == "app" && !g.Verified {
-		if wait := a.checks.take(visitor(r, a.cfg.BehindProxy)); wait > 0 {
+		if wait := a.checks.take(visitor(r, a.cfg.BehindProxy, a.cfg.VisitorHeader)); wait > 0 {
 			return problem{http.StatusTooManyRequests, "Give it a few seconds before checking again.", wait}
 		}
 		challenge := newID("c_")

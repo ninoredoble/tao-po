@@ -9,5 +9,7 @@ services:
     envVars:
       - key: BEHIND_PROXY
         value: "1"
+      - key: VISITOR_HEADER # Render sits behind Cloudflare, which always sets this itself
+        value: CF-Connecting-IP
       - key: DATABASE_URL
         sync: false

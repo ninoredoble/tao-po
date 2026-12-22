@@ -120,10 +120,17 @@ func TestVisitor(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "9.9.9.9:1"
 	r.Header.Set("X-Forwarded-For", "1.1.1.1, 2.2.2.2")
-	if got := visitor(r, false); got != "9.9.9.9" {
+	if got := visitor(r, false, ""); got != "9.9.9.9" {
 		t.Error(got)
 	}
-	if got := visitor(r, true); got != "2.2.2.2" {
+	if got := visitor(r, true, ""); got != "2.2.2.2" {
 		t.Error("must use the part the proxy added:", got)
+	}
+	r.Header.Set("CF-Connecting-IP", "3.3.3.3")
+	if got := visitor(r, true, "CF-Connecting-IP"); got != "3.3.3.3" {
+		t.Error("must use the header the host sets:", got)
+	}
+	if got := visitor(r, true, ""); got != "2.2.2.2" {
+		t.Error("must ignore that header unless told to use it:", got)
 	}
 }

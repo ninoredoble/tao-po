@@ -61,7 +61,15 @@ func (l *limiter) forget() {
 
 // visitor is the address to limit by. The header can be faked, so it is only read when
 // the server is known to sit behind a proxy, and then only the part that proxy added.
-func visitor(r *http.Request, behindProxy bool) string {
+//
+// Some hosts put several proxies in front, so the last part is their own machine. They set a
+// header with the visitor's address instead, and header names it.
+func visitor(r *http.Request, behindProxy bool, header string) string {
+	if header != "" {
+		if ip := net.ParseIP(r.Header.Get(header)); ip != nil {
+			return network(ip)
+		}
+	}
 	if behindProxy {
 		parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); ip != nil {

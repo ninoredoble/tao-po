@@ -104,6 +104,11 @@ export class Yours {
           'If your app is down, it tries again after 5 s, 30 s, 2 min, 10 min, 1 hour and 6 hours, then once a day.',
         ),
         h('li', null, 'After 10 tries, a little over 3 days, it stops and keeps the message for you.'),
+        h(
+          'li',
+          null,
+          'This is a demo on a free server. It sleeps after 15 quiet minutes and does not knock while asleep. The next visit or message wakes it, which can take a minute.',
+        ),
       ),
       h('img', {
         src: new URL('./art/yours.webp', import.meta.url).href,
