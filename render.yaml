@@ -1,0 +1,13 @@
+# Free web service on Render. The database is on Neon; its address is entered in Render, never here.
+services:
+  - type: web
+    name: tao-po
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: BEHIND_PROXY
+        value: "1"
+      - key: DATABASE_URL
+        sync: false

@@ -1,0 +1,6 @@
+/concept/
+/web/node_modules/
+/web/dist/
+/taopo
+.env
+.DS_Store

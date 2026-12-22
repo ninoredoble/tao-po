@@ -1,0 +1,24 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: taopo
+      POSTGRES_PASSWORD: taopo # local only: the port below is not open to the network
+      POSTGRES_DB: taopo
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "taopo"]
+      interval: 2s
+      retries: 20
+  taopo:
+    build: .
+    profiles: [app]
+    environment:
+      DATABASE_URL: postgres://taopo:taopo@db:5432/taopo
+      PUBLIC_URL: http://localhost:8090
+    ports: ["127.0.0.1:8090:8090"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  db:
