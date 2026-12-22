@@ -56,10 +56,14 @@ type server struct {
 	stop func()
 }
 
-func start(t *testing.T, dsn string) *server {
+func start(t *testing.T, dsn string, set ...func(*Config)) *server {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	app, err := New(ctx, Config{DatabaseURL: dsn, AllowLocal: true, WebDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	cfg := Config{DatabaseURL: dsn, AllowLocal: true, WebDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	for _, f := range set {
+		f(&cfg)
+	}
+	app, err := New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,6 +380,69 @@ func TestPageIsCompressed(t *testing.T) {
 	}
 	if res, _ := http.Get(s.url + "/nope.js"); res.StatusCode != 404 {
 		t.Error(res.StatusCode)
+	}
+}
+
+func TestPageOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	const site = "https://page.example"
+	s := start(t, database(t), func(c *Config) { c.PageURL = site + "/tao-po/" })
+	if err := os.WriteFile(s.cfg.WebDir+"/og.jpg", []byte("picture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := s.gate("")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	do := func(method, path, from string, ask bool) *http.Response {
+		req, _ := http.NewRequest(method, s.url+path, nil)
+		if from != "" {
+			req.Header.Set("Origin", from)
+		}
+		if ask {
+			req.Header.Set("Access-Control-Request-Method", "PUT")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res
+	}
+	stream := "/api/gates/" + g.ID + "/events?token=" + g.Token
+	allowed := func(r *http.Response) string { return r.Header.Get("Access-Control-Allow-Origin") }
+
+	for path, code := range map[string]int{"/api/health": 200, stream: 200, "/api/nope": 404, "/api/gates/" + g.ID: 404} {
+		if r := do("GET", path, site, false); r.StatusCode != code || allowed(r) != site || r.Header.Get("Vary") != "Origin" {
+			t.Error(path, r.StatusCode, r.Header)
+		}
+		for _, other := range []string{"", "null", "http://page.example", "https://page.example.evil.test", "https://evil.test"} {
+			if r := do("GET", path, other, false); allowed(r) != "" {
+				t.Errorf("%s is open to %q", path, other)
+			}
+		}
+	}
+	if r := do("OPTIONS", "/api/gates/"+g.ID+"/shop", site, true); r.StatusCode != 204 || allowed(r) != site || r.Header.Get("Access-Control-Allow-Headers") != "Authorization, Content-Type" {
+		t.Error("asking first:", r.StatusCode, r.Header)
+	}
+	if r := do("OPTIONS", "/api/gates/"+g.ID+"/shop", "https://evil.test", true); allowed(r) != "" || r.Header.Get("Access-Control-Allow-Methods") != "" {
+		t.Error("another site asking first:", r.StatusCode, r.Header)
+	}
+	if r := do("POST", strings.TrimPrefix(g.SendURL, s.url), site, false); r.StatusCode == 301 || allowed(r) != "" {
+		t.Error("send address:", r.StatusCode, r.Header)
+	}
+
+	if r := do("GET", "/", "", false); r.StatusCode != 301 || r.Header.Get("Location") != site+"/tao-po/" {
+		t.Error("front door:", r.StatusCode, r.Header)
+	}
+	for path, code := range map[string]int{"/og.jpg": 200, "/nope": 404, "/api/": 404} {
+		if r := do("GET", path, "", false); r.StatusCode != code {
+			t.Error(path, r.StatusCode)
+		}
+	}
+
+	s.perVisitor = newLimiter(1, time.Hour)
+	do("GET", "/api/health", site, false)
+	if r := do("GET", "/api/health", site, false); r.StatusCode != 429 || allowed(r) != site || r.Header.Get("Access-Control-Expose-Headers") != "Retry-After" {
+		t.Error("too many:", r.StatusCode, r.Header)
 	}
 }
 

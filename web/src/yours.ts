@@ -1,5 +1,17 @@
 // A gate for the visitor's own app: make it, prove the app is theirs, send to it, watch it work.
-import { Trouble, call, follow, gatePath, keep, setClock, type Key, type NewGate, type State } from './api';
+import {
+  SERVER,
+  Trouble,
+  call,
+  follow,
+  gatePath,
+  keep,
+  mayBeAsleep,
+  setClock,
+  type Key,
+  type NewGate,
+  type State,
+} from './api';
 import { Book } from './book';
 import { copyButton, h, say, setText } from './dom';
 import { goCheck, nodeCheck, sendCurl } from './snippets';
@@ -62,7 +74,7 @@ export class Yours {
           }
           input.removeAttribute('aria-invalid');
           go.disabled = true;
-          setText(go, 'Making it…');
+          setText(go, mayBeAsleep() ? 'Waking the server…' : 'Making it…');
           try {
             const g = await call<NewGate>('POST', '/api/gates', undefined, { url });
             this.own = { id: g.id, token: g.token, url: g.url ?? url, sendUrl: g.sendUrl };
@@ -216,7 +228,7 @@ export class Yours {
           out = h('p.bad', { role: 'alert' });
         go.onclick = async () => {
           go.disabled = true;
-          setText(go, 'Knocking…');
+          setText(go, mayBeAsleep() ? 'Waking the server…' : 'Knocking…');
           out.textContent = '';
           try {
             await call('POST', gatePath(o, '/verify'), o.token);
@@ -255,7 +267,7 @@ export class Yours {
     setText(
       b.live,
       !s
-        ? 'Opening your gate…'
+        ? 'Opening your gate. If the server was asleep, this can take a minute.'
         : !s.verified
           ? 'Waiting for your app to answer the check.'
           : `${s.counts.waiting} waiting, ${s.counts.delivered} delivered, ${s.counts.gaveUp} gave up.`,
@@ -296,7 +308,7 @@ export class Yours {
   }
 
   private drawCode() {
-    const url = this.state?.verified && this.own ? this.own.sendUrl : `${location.origin}/in/your-key`,
+    const url = this.state?.verified && this.own ? this.own.sendUrl : `${SERVER}/in/your-key`,
       all: [string, string, string][] = [
         ['Node', nodeCheck, 'Runs as it is. Save it as app.mjs, set TAOPO_SECRET, then: node app.mjs'],
         ['Go', goCheck, 'Runs as it is. Save it as main.go, set TAOPO_SECRET, then: go run main.go'],

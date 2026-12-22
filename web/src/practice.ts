@@ -8,6 +8,7 @@ import {
   local,
   readOrder,
   setClock,
+  wakingSince,
   type Key,
   type Line,
   type Message,
@@ -25,7 +26,7 @@ type Saved = Key & { secret?: string };
 export class Practice {
   key: Saved | null = null;
   state: State | null = null;
-  private line: Line | 'starting' | 'down' = 'starting';
+  private line: Line | 'starting' | 'down' | 'asleep' = 'starting';
   private retryAt = 0;
   private stream: ReturnType<typeof follow> | null = null;
   private stage: Stage | null = null;
@@ -51,7 +52,10 @@ export class Practice {
     };
     setInterval(() => this.words(), 200);
     void this.begin();
-    addEventListener('online', () => this.stream?.now());
+    addEventListener('online', () => {
+      if (this.line === 'asleep') void this.begin();
+      else this.stream?.now();
+    });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && this.state) this.paint(true);
     });
@@ -130,7 +134,10 @@ export class Practice {
       }
       return;
     }
-    if (!this.key || !this.state) {
+    if (e.asleep && !this.stream) {
+      this.line = 'asleep'; // it has had its tries; the next one is the visitor's
+      say('The server did not wake up. Use the Try again button.');
+    } else if (!this.key || !this.state) {
       const w = Math.min(30, 3 * 2 ** this.tries++);
       this.line = 'down';
       this.retryAt = Date.now() + w * 1000;
@@ -189,6 +196,7 @@ export class Practice {
   }
   private async send() {
     const b = $<HTMLButtonElement>('order');
+    if (this.line === 'asleep') return void this.begin();
     if (!this.key || b.getAttribute('aria-disabled') === 'true') return;
     b.classList.add('pressed');
     setTimeout(() => b.classList.remove('pressed'), 160);
@@ -305,6 +313,7 @@ export class Practice {
 
   private letIn = 0;
 
+  private toldWaking = false;
   private told = '';
   private toldUntil = 0;
   private tell(t: string, ms: number) {
@@ -322,22 +331,34 @@ export class Practice {
       b = $<HTMLButtonElement>('order'),
       sign = $('sign'),
       left = Math.max(1, Math.ceil((this.retryAt - now) / 1000));
-    const text =
-      this.line === 'down' && now < this.pauseUntil
-        ? this.told
-        : this.line === 'down'
-          ? `Tao Po’s own server isn’t answering. This page knocks too: next try in ${left} s.`
-          : this.line === 'lost'
-            ? `The live line dropped. Connecting again${left > 1 ? ` in ${left} s` : ''}. Saved orders are safe.`
-            : now < this.toldUntil
-              ? this.told
-              : '';
+    // a server that is awake answers long before this
+    const waited = wakingSince ? Math.floor((now - wakingSince) / 1000) : 0,
+      waking = waited >= 3;
+    if (waking && !this.toldWaking) say('Waking up the free server. This can take a minute or more.');
+    this.toldWaking = waking;
+    const text = waking
+      ? !navigator.onLine
+        ? 'You seem to be offline. This page keeps trying for a while.'
+        : waited < 60
+          ? `The free server was asleep. Waking it can take a minute. ${waited}\u00a0s so far.`
+          : `Still waking up. This is slower than usual. ${waited}\u00a0s so far.`
+      : this.line === 'asleep'
+        ? 'The server did not wake up this time. Check your internet, then try again.'
+        : this.line === 'down' && now < this.pauseUntil
+          ? this.told
+          : this.line === 'down'
+            ? `Tao Po’s own server isn’t answering. This page knocks too: next try in ${left} s.`
+            : this.line === 'lost'
+              ? `The live line dropped. Connecting again${left > 1 ? ` in ${left} s` : ''}. Saved orders are safe.`
+              : now < this.toldUntil
+                ? this.told
+                : '';
     note.hidden = !text;
     setText(note, text);
     const wait = Math.ceil((this.pauseUntil - now) / 1000),
-      off = !this.key || this.line === 'down' || wait > 0;
+      off = (!this.key && this.line !== 'asleep') || this.line === 'down' || wait > 0;
     b.setAttribute('aria-disabled', String(off));
-    setText(b, wait > 0 ? `Wait ${wait} s` : 'Send a sample order');
+    setText(b, wait > 0 ? `Wait ${wait} s` : this.line === 'asleep' ? 'Try again' : 'Send a sample order');
     const open = this.wanted ?? s?.open ?? false;
     setText(
       $('sign-name'),
@@ -362,7 +383,7 @@ export class Practice {
             c.gaveUp ? `${c.gaveUp} gave up` : '',
           ].filter(Boolean)
         : this.line === 'starting'
-          ? ['Setting up your practice shop…']
+          ? [waking ? 'Getting ready…' : 'Setting up your practice shop…']
           : [],
     );
     const bub = $('bubble'),

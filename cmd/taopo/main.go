@@ -35,6 +35,7 @@ func run(log *slog.Logger) error {
 	app, err := taopo.New(ctx, taopo.Config{
 		DatabaseURL:   env("DATABASE_URL", "postgres://taopo:taopo@localhost:5433/taopo"),
 		PublicURL:     strings.TrimSuffix(env("PUBLIC_URL", env("RENDER_EXTERNAL_URL", "http://localhost:"+port)), "/"),
+		PageURL:       os.Getenv("PAGE_URL"),
 		WebDir:        env("WEB_DIR", "web/dist"),
 		AllowLocal:    os.Getenv("ALLOW_LOCAL") == "1",
 		BehindProxy:   os.Getenv("BEHIND_PROXY") == "1",

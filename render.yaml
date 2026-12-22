@@ -11,5 +11,7 @@ services:
         value: "1"
       - key: VISITOR_HEADER # Render sits behind Cloudflare, which always sets this itself
         value: CF-Connecting-IP
+      - key: PAGE_URL # the page itself is on GitHub Pages; only that site may call the API from a browser
+        value: https://ninoredoble.github.io/tao-po/
       - key: DATABASE_URL
         sync: false

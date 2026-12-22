@@ -1022,6 +1022,14 @@ footer strong {
   font: 400 23px/1 var(--sign);
   color: var(--sky);
 }
+footer a {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--sky);
+  font-weight: 800;
+}
 footer i {
   font-style: normal;
   font-weight: 800;

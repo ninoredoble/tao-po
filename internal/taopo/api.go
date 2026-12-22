@@ -12,6 +12,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strconv"
@@ -35,7 +36,9 @@ type Config struct {
 	BehindProxy bool
 	// VisitorHeader is a header the host itself sets to the visitor's address. Empty: not used.
 	VisitorHeader string
-	Log           *slog.Logger
+	// PageURL is set when the page lives on another host. That site alone may use the API from a browser.
+	PageURL string
+	Log     *slog.Logger
 }
 
 type App struct {
@@ -142,6 +145,7 @@ func (p problem) Error() string { return p.text }
 type handler func(w http.ResponseWriter, r *http.Request) error
 
 func (a *App) routes() http.Handler {
+	pageOrigin := origin(a.cfg.PageURL)
 	mux := http.NewServeMux()
 	on := func(pattern string, h handler) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { a.answer(w, r, h) })
@@ -165,8 +169,39 @@ func (a *App) routes() http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+		if strings.HasPrefix(r.URL.Path, "/api/") && pageOrigin != "" && welcome(w, r, pageOrigin) {
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+func origin(page string) string {
+	u, err := url.Parse(page)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// welcome lets the page read the API from its own host, and no other site. It reports whether
+// the request was only the browser asking first, which is answered here and touches nothing else.
+func welcome(w http.ResponseWriter, r *http.Request, page string) bool {
+	h := w.Header()
+	h.Add("Vary", "Origin")
+	if r.Header.Get("Origin") != page {
+		return false
+	}
+	h.Set("Access-Control-Allow-Origin", page)
+	h.Set("Access-Control-Expose-Headers", "Retry-After")
+	if r.Method != http.MethodOptions || r.Header.Get("Access-Control-Request-Method") == "" {
+		return false
+	}
+	h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+	h.Set("Access-Control-Max-Age", "7200")
+	w.WriteHeader(http.StatusNoContent)
+	return true
 }
 
 func (a *App) answer(w http.ResponseWriter, r *http.Request, h handler) {
@@ -463,11 +498,16 @@ func (a *App) retry(w http.ResponseWriter, r *http.Request, g gate) error {
 	return reply(w, http.StatusOK, map[string]string{"id": r.PathValue("msg")})
 }
 
-// web serves the built page. Files under /assets/ have their content's hash in the name.
+// web serves the built page, or sends visitors to PageURL when the page lives there. Files under /assets/ have their content's hash in the name.
 func (a *App) web() http.Handler {
 	root := os.DirFS(a.cfg.WebDir)
 	files := squeeze(http.FileServerFS(root))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.cfg.PageURL != "" && r.URL.Path == "/" {
+			w.Header().Set("Cache-Control", "public, max-age=3600")
+			http.Redirect(w, r, a.cfg.PageURL, http.StatusMovedPermanently)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {

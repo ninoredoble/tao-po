@@ -51,12 +51,17 @@ export interface Request1 {
   body: string;
 }
 
+/** Where the API is: another host when the page is built with VITE_API, else the page's own. */
+const API = (import.meta.env.VITE_API ?? '').replace(/\/+$/, '');
+export const SERVER = API || location.origin;
+
 /** What went wrong, in a sentence that can be shown as it is. */
 export class Trouble extends Error {
   constructor(
     text: string,
     public status: number,
     public wait = 0,
+    public asleep = false,
   ) {
     super(text);
   }
@@ -68,12 +73,49 @@ export class Trouble extends Error {
   }
 }
 
+// The free server sleeps after 15 quiet minutes, and the request that wakes it can wait a minute or more.
+// So after a long silence, ask a harmless question first and let the real request go once that is answered.
+const GIVE_UP = 150_000;
+let heard = 0,
+  rousing: Promise<void> | null = null;
+/** When the page started waiting for the server to wake, or 0. */
+export let wakingSince = 0;
+export const mayBeAsleep = () => Date.now() - heard > 600_000;
+const wake = () =>
+  (rousing ??= rouse().finally(() => {
+    rousing = null;
+    wakingSince = 0;
+  }));
+async function rouse() {
+  const start = (wakingSince = Date.now());
+  for (let n = 0; ; n++) {
+    const left = GIVE_UP - (Date.now() - start);
+    if (left <= 0) throw new Trouble('The server did not wake up. Try again in a moment.', 0, 0, true);
+    const stop = new AbortController(),
+      t = setTimeout(() => stop.abort(), Math.min(left, 75_000));
+    try {
+      const r = await fetch(`${API}/api/health`, { signal: stop.signal, cache: 'no-store' });
+      await r.text();
+      if (r.ok || r.status === 429) {
+        heard = Date.now();
+        return;
+      }
+    } catch {
+      /* still asleep, or no connection */
+    } finally {
+      clearTimeout(t);
+    }
+    await new Promise((r) => setTimeout(r, Math.min(10_000, 2000 * 1.5 ** n)));
+  }
+}
+
 export async function call<R>(method: string, path: string, token?: string, body?: unknown): Promise<R> {
+  if (mayBeAsleep()) await wake();
   let r: Response;
   const stop = new AbortController(),
     t = setTimeout(() => stop.abort(), 15000);
   try {
-    r = await fetch(path, {
+    r = await fetch(API + path, {
       method,
       signal: stop.signal,
       headers: {
@@ -87,6 +129,7 @@ export async function call<R>(method: string, path: string, token?: string, body
   } finally {
     clearTimeout(t);
   }
+  heard = Date.now();
   const text = await r.text();
   let j: unknown = null;
   try {
@@ -135,13 +178,29 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
     timer = 0,
     over = false,
     paused = false,
-    rest = 0;
-  const open = () => {
+    rest = 0,
+    turn = 0;
+  const again = () => {
+    const wait = Math.min(15000, 1000 * 2 ** tries++);
+    line('lost', Date.now() + wait);
+    timer = window.setTimeout(open, wait);
+  };
+  const open = async () => {
+    const mine = ++turn;
     clearTimeout(timer);
     es?.close();
-    es = new EventSource(`${gatePath(k, '/events')}?token=${encodeURIComponent(k.token)}`);
+    if (mayBeAsleep()) {
+      const up = await wake().then(
+        () => true,
+        () => false,
+      );
+      if (over || paused || mine !== turn) return;
+      if (!up) return again();
+    }
+    es = new EventSource(`${API}${gatePath(k, '/events')}?token=${encodeURIComponent(k.token)}`);
     es.onmessage = (e) => {
       tries = 0;
+      heard = Date.now();
       line('live', 0);
       on(JSON.parse(e.data as string) as State);
     };
@@ -162,9 +221,7 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
         }
       }
       if (paused) return;
-      const wait = Math.min(15000, 1000 * 2 ** tries++);
-      line('lost', Date.now() + wait);
-      timer = window.setTimeout(open, wait);
+      again();
     };
   };
   // A tab nobody has looked at for five minutes lets go of the line, so a free server can sleep.
@@ -179,12 +236,12 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
     } else if (paused && !over) {
       paused = false;
       tries = 0;
-      open();
+      void open();
     }
   };
   document.addEventListener('visibilitychange', seen);
   seen();
-  open();
+  void open();
   return {
     stop() {
       over = true;
@@ -197,7 +254,7 @@ export function follow(k: Key, on: (s: State) => void, line: (l: Line, nextTry: 
       if (over || paused || es?.readyState === EventSource.OPEN) return;
       clearTimeout(timer);
       es?.close();
-      open();
+      void open();
     },
   };
 }

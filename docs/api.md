@@ -2,7 +2,7 @@
 
 A **gate** is one receiving app. A **message** waits in that gate's line. A **try** is one delivery attempt.
 
-Messages for a gate are delivered strictly in the order they came. While the gate is closed only the first in line knocks; the rest wait behind it. Everything below is same-origin JSON. Errors are `{"error":"plain sentence"}` with a 4xx or 5xx status. A gate that expired, was deleted, or is asked for with the wrong token answers 404.
+Messages for a gate are delivered strictly in the order they came. While the gate is closed only the first in line knocks; the rest wait behind it. Everything below is JSON. In a browser it answers to its own page, and to the one site named by `PAGE_URL`. Errors are `{"error":"plain sentence"}` with a 4xx or 5xx status. A gate that expired, was deleted, or is asked for with the wrong token answers 404.
 
 ## Gates
 

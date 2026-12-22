@@ -4,6 +4,8 @@
 
 When an app is down, the messages sent to it can get lost. Tao Po saves each one and keeps knocking until the app answers. It is a small webhook delivery service, with a practice shop you can open and close to watch it work.
 
+**Try it: https://ninoredoble.github.io/tao-po/** The server is on a free plan and sleeps when nobody visits, so the first visit can take a minute to wake it.
+
 ![Three puppets with orders wait at a closed gate, and a cat sleeps behind it](docs/preview.png)
 
 ## Run it
@@ -37,6 +39,13 @@ ALLOW_LOCAL=1 go run ./cmd/taopo     # lets a gate point at http://localhost
 People choose where messages go, so the service refuses private and reserved addresses. It checks the address it is about to dial, after DNS. It also does not follow redirects, and sends nothing until the app has answered a challenge.
 
 The API is in [docs/api.md](docs/api.md).
+
+## Where it runs
+
+- The page is on GitHub Pages, so it opens at once. `.github/workflows/pages.yml` builds it with `VITE_API` set to the server's address.
+- The server is on Render's free plan and the database on Neon's. `render.yaml` lists the settings. `PAGE_URL` names the page's address: only that site may call the API from a browser, and the server's own front door sends visitors there.
+- Without those two settings, one server gives you both the page and the API. That is how it runs on your computer.
+- The server sleeps after 15 quiet minutes and does not knock while asleep. Saved messages stay in the database and go out after it wakes.
 
 ## Tests
 
